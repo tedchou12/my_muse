@@ -534,7 +534,7 @@ work that does not fit the browser UI. It is **off by default**. Turn it on in
   **Trust prefix…** button: it runs the command and remembers a prefix ending in
   `*` (for example `ssh -F /workspace/.ssh/config raspi-muse*`), so later
   commands that start with it run without asking. When several similar
-  numbering, the suggested prefix is the longest shared prefix of
+  approvals are pending, the suggested prefix is the longest shared prefix of
   those commands; otherwise it pre-fills the command (trimmed at a word boundary
   to about 400 characters, still a valid prefix). Patterns may be as long as the
   command itself (up to 12,000 characters).
