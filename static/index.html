@@ -203,7 +203,18 @@
               <strong>Unlocked</strong>
               <p class="muted small">Autofill only works on the domains you bind to each entry.</p>
             </div>
-            <button id="vault-lock" class="ghost" type="button">Lock vault</button>
+            <div class="row wrap">
+              <label class="small">Auto-lock
+                <select id="vault-autolock">
+                  <option value="0">Never</option>
+                  <option value="300">5 min</option>
+                  <option value="900">15 min</option>
+                  <option value="1800">30 min</option>
+                  <option value="3600">60 min</option>
+                </select>
+              </label>
+              <button id="vault-lock" class="ghost" type="button">Lock vault</button>
+            </div>
           </div>
           <form id="entry-form" class="card form-grid">
             <label>Label<input id="entry-label" required maxlength="80" placeholder="GitHub"></label>

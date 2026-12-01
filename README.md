@@ -245,7 +245,7 @@ All settings are environment variables (or `.env`).
 | `TEAM_MAX_CONCURRENT` | `2` | Maximum team tasks running at once. |
 | `TEAM_MAX_AGENTS` | `16` | Maximum active named agents. |
 | `TEAM_MAX_DEPTH` | `3` | Maximum nested delegation depth. |
-| `VAULT_IDLE_LOCK_SECONDS` | `900` | Auto-lock delay. |
+| `VAULT_IDLE_LOCK_SECONDS` | `0` | Idle auto-lock delay; `0` disables it. The Vault tab selector overrides it at runtime. |
 | `WRITE_ENABLED` | `true` | Sentinel write permission default. |
 | `AUTO_APPROVE_WRITES` | `false` | Bypass approval for writes (not recommended). |
 | `SHELL_ENABLED` | `false` | Enable the approval-gated `run_shell` tool. |
@@ -388,10 +388,15 @@ This is an agent team with real powers. Read this section.
   id is used as AAD, so ciphertext rows cannot be swapped.
 - A canary ciphertext verifies the master password; a locked vault does not reveal
   whether a label exists.
-- The key exists only in process memory, is zeroised on manual lock, and stays
-  unlocked until you lock it or Muse restarts.
+- The key exists only in process memory, is zeroised on manual lock, and by
+  default stays unlocked until you lock it or Muse restarts. Idle auto-lock is
+  **off by default**; pick Never / 5 / 15 / 30 / 60 minutes in the Vault tab if
+  you want it (the choice is saved and overrides `VAULT_IDLE_LOCK_SECONDS`).
 - Labels and allowed domains are plaintext for listing; usernames, passwords, URLs,
-  notes and the optional TOTP secret are encrypted.
+  notes and the optional TOTP secret are encrypted. The list shows the username
+  once the vault is unlocked, and every entry has a **Copy password** button
+  (plus Reveal with Show/Copy) so a saved password can be retrieved; both are
+  audited. Copying works over plain-http LAN access too (clipboard fallback).
 - **Secrets in shell commands.** Store a key in the vault (label + password),
   then reference it as `{{secret:Label}}` — or a specific field with
   `{{secret:Label.username|.notes|.url|.totp_secret}}` — inside one `run_shell`

@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     team_max_concurrent: int = 2
     team_max_agents: int = 16
     team_max_depth: int = 3
-    vault_idle_lock_seconds: int = 900
+    vault_idle_lock_seconds: int = 0
 
     # --- OpenAI ----------------------------------------------------------
     openai_api_key: str = ""

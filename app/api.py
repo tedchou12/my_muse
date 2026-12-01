@@ -1565,8 +1565,27 @@ async def vault_entries(
 ) -> Dict[str, Any]:
     return {
         "status": services.vault.status(),
-        "entries": services.vault.list_entries(),
+        "entries": services.vault.list_entries(with_usernames=True),
     }
+
+
+class VaultAutoLockIn(BaseModel):
+    seconds: int = Field(ge=0, le=86_400)
+
+
+@router.post("/api/vault/auto-lock")
+async def vault_auto_lock(
+    payload: VaultAutoLockIn,
+    services: Services = Depends(get_services),
+    _: str = Depends(require_auth),
+) -> Dict[str, Any]:
+    """Set the idle auto-lock delay; 0 disables it."""
+    services.vault.set_idle_seconds(payload.seconds)
+    services.prefs.update({"vault_idle_lock_seconds": int(payload.seconds)})
+    services.audit.log(
+        "user", "vault_auto_lock", {"seconds": int(payload.seconds)}
+    )
+    return services.vault.status()
 
 
 @router.post("/api/vault/entries")
@@ -2139,7 +2158,7 @@ async def read_settings(
             "max_agent_steps": services.settings.max_agent_steps,
             "scheduler_timezone": services.settings.scheduler_timezone,
             "browser_allowed_domains": services.settings.allowed_domains,
-            "vault_idle_lock_seconds": services.settings.vault_idle_lock_seconds,
+            "vault_idle_lock_seconds": services.vault.idle_seconds,
             "text_model": config.text_model,
             "image_model": config.image_model,
         },

@@ -166,6 +166,11 @@ class Vault:
         self._key = None
         self._last_activity = 0.0
 
+    def set_idle_seconds(self, seconds: int) -> None:
+        """Change (or disable, with 0) the idle auto-lock delay."""
+        self.idle_seconds = max(0, int(seconds))
+        self._touch()
+
     # -- crypto -----------------------------------------------------------
     def _derive(self, password: str, salt: bytes, params: Dict[str, Any]) -> bytes:
         return hash_secret_raw(
@@ -305,13 +310,21 @@ class Vault:
         self.audit.log("user", "vault_change_master_password", "master password rotated")
 
     # -- entries ----------------------------------------------------------
-    def list_entries(self) -> List[Dict[str, Any]]:
+    def list_entries(self, with_usernames: bool = False) -> List[Dict[str, Any]]:
         rows = self.db.query(
             "SELECT id, label, domains, created_at, updated_at "
             "FROM vault_entries ORDER BY label"
         )
         for row in rows:
             row["domains"] = [d for d in row["domains"].split(",") if d]
+            row["username"] = ""
+            if with_usernames and self._is_unlocked():
+                try:
+                    row["username"] = str(
+                        self.get_secret(int(row["id"])).get("username") or ""
+                    )
+                except Exception:  # a corrupt row must not break the list
+                    row["username"] = ""
         return rows
 
     def _row(self, entry_id: int) -> Dict[str, Any]:

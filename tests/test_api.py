@@ -107,6 +107,7 @@ def test_vault_api_flow(auth_client):
 
     listed = auth_client.get("/api/vault/entries").json()
     assert listed["entries"][0]["label"] == "GitHub"
+    assert listed["entries"][0]["username"] == "octocat"
     assert "password" not in listed["entries"][0]
 
     revealed = auth_client.post(
@@ -131,6 +132,56 @@ def test_vault_api_flow(auth_client):
     )
     assert right.status_code == 200
     assert right.json()["unlocked"] is True
+
+
+def test_vault_auto_lock_can_be_disabled(app, auth_client):
+    services = app.state.services
+    created = auth_client.post(
+        "/api/vault/initialize",
+        json={"master_password": "a very good master phrase"},
+        headers=CSRF,
+    )
+    assert created.status_code == 200
+
+    disabled = auth_client.post(
+        "/api/vault/auto-lock", json={"seconds": 0}, headers=CSRF
+    )
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["idle_lock_seconds"] == 0
+    assert disabled.json()["seconds_until_lock"] == 0
+    assert services.prefs.get("vault_idle_lock_seconds") == 0
+    assert services.vault.idle_seconds == 0
+
+    enabled = auth_client.post(
+        "/api/vault/auto-lock", json={"seconds": 300}, headers=CSRF
+    )
+    assert enabled.json()["idle_lock_seconds"] == 300
+    assert services.vault.idle_seconds == 300
+    assert services.prefs.get("vault_idle_lock_seconds") == 300
+
+
+def test_vault_lock_keeps_usernames_private(app, auth_client):
+    auth_client.post(
+        "/api/vault/initialize",
+        json={"master_password": "a very good master phrase"},
+        headers=CSRF,
+    )
+    auth_client.post(
+        "/api/vault/entries",
+        json={
+            "label": "GitHub",
+            "domains": ["github.com"],
+            "username": "octocat",
+            "password": "hunter2-hunter2",
+        },
+        headers=CSRF,
+    )
+    unlocked = auth_client.get("/api/vault/entries").json()
+    assert unlocked["entries"][0]["username"] == "octocat"
+
+    auth_client.post("/api/vault/lock", headers=CSRF)
+    locked = auth_client.get("/api/vault/entries").json()
+    assert locked["entries"][0]["username"] == ""
 
 
 def test_chat_tool_loop(app, auth_client):

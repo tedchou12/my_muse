@@ -94,9 +94,16 @@ def build_services(settings: Settings) -> Services:
             "auto_approve_writes": settings.auto_approve_writes,
             "shell_enabled": settings.shell_enabled,
             "timezone": settings.scheduler_timezone,
+            "vault_idle_lock_seconds": settings.vault_idle_lock_seconds,
         },
     )
-    vault = Vault(db, audit)
+    vault = Vault(db, audit, idle_seconds=settings.vault_idle_lock_seconds)
+    stored_idle = prefs.get("vault_idle_lock_seconds")
+    if stored_idle is not None and stored_idle != settings.vault_idle_lock_seconds:
+        try:
+            vault.set_idle_seconds(int(stored_idle))
+        except (TypeError, ValueError):
+            pass
     browser = BrowserManager(settings, vault, prefs)
     providers = ProviderStore(db, settings, audit)
     credentials = CredentialRequestQueue(db, audit)

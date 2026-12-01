@@ -162,3 +162,37 @@ def test_domain_helpers():
     assert host_matches("login.github.com", ["github.com"]) is True
     assert host_matches("github.com", ["github.com"]) is True
     assert host_matches("notgithub.com", ["github.com"]) is False
+
+def test_idle_lock_can_be_disabled(vault):
+    vault.initialize(MASTER)
+    vault.set_idle_seconds(0)
+    vault._last_activity = time.monotonic() - 10_000
+    status = vault.status()
+    assert status["unlocked"] is True
+    assert status["idle_lock_seconds"] == 0
+    assert status["seconds_until_lock"] == 0
+
+    vault.set_idle_seconds(60)
+    vault._last_activity = time.monotonic() - 120
+    assert vault.status()["unlocked"] is False
+
+
+def test_usernames_are_listed_only_when_unlocked(vault):
+    vault.initialize(MASTER)
+    vault.add_entry(
+        "GitHub", ["github.com"], username="octocat", password="pw-123456"
+    )
+    entries = vault.list_entries(with_usernames=True)
+    assert entries[0]["username"] == "octocat"
+    assert "password" not in entries[0]
+
+    vault.lock()
+    locked = vault.list_entries(with_usernames=True)
+    assert locked[0]["username"] == ""
+
+
+def test_default_settings_disable_auto_lock():
+    from app.config import Settings
+
+    assert Settings(_env_file=None).vault_idle_lock_seconds == 0
+

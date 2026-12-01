@@ -621,7 +621,11 @@ function startVaultPolling() {
       if (!status.unlocked) {
         await loadVault();
       } else {
-        $("#vault-timer").textContent = "unlocked";
+        const idle = Number(status.idle_lock_seconds || 0);
+        $("#vault-timer").textContent =
+          idle > 0
+            ? "unlocked · locks after " + Math.round(idle / 60) + " min idle"
+            : "unlocked · no auto-lock";
       }
     } catch (error) {
       /* ignore */
@@ -2486,6 +2490,54 @@ async function loadVault() {
   }
 }
 
+async function copyText(value) {
+  const text = String(value || "");
+  if (!text) return false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (error) {
+    /* fall through to the legacy path (plain-http LAN access) */
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(area);
+    return ok;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function copySecret(entryId) {
+  try {
+    const data = await api("/api/vault/entries/" + entryId + "/reveal", {
+      method: "POST",
+    });
+    const password = String((data.secret && data.secret.password) || "");
+    if (!password) {
+      toast("This entry has no password saved.", true);
+      return;
+    }
+    if (await copyText(password)) {
+      toast("Password copied.");
+    } else {
+      toast("Could not copy — open Reveal and select the password.", true);
+    }
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
 function renderVault(status, entries) {
   const gate = $("#vault-gate");
   const body = $("#vault-body");
@@ -2508,11 +2560,19 @@ function renderVault(status, entries) {
   if (!status.unlocked) {
     timer.textContent = "locked";
     body.classList.add("hidden");
+    const idle = Number(status.idle_lock_seconds || 0);
+    const lockNote =
+      idle > 0
+        ? "It stays unlocked for " +
+          Math.round(idle / 60) +
+          " minutes after the last activity."
+        : "Auto-lock is off, so it stays unlocked until you lock it or Muse restarts.";
     gate.innerHTML =
       '<form id="vault-unlock" class="card form-grid">' +
       '<div class="wide"><h3>Vault locked</h3><p class="muted small">Unlock to add, ' +
-      "reveal or autofill credentials. It remains unlocked until you lock it " +
-      "or Muse restarts.</p></div>" +
+      "reveal or autofill credentials. " +
+      lockNote +
+      "</p></div>" +
       '<label>Master password<input id="vault-pass" type="password" required autocomplete="current-password"></label>' +
       '<div class="wide actions"><span></span><button class="primary" type="submit">Unlock</button></div></form>';
     $("#vault-unlock").addEventListener("submit", unlockVault);
@@ -2520,7 +2580,23 @@ function renderVault(status, entries) {
   }
   gate.innerHTML = "";
   body.classList.remove("hidden");
-  timer.textContent = "unlocked";
+  const idle = Number(status.idle_lock_seconds || 0);
+  const timerText =
+    idle > 0
+      ? "unlocked · locks after " + Math.round(idle / 60) + " min idle"
+      : "unlocked · no auto-lock";
+  timer.textContent = timerText;
+  const select = $("#vault-autolock");
+  if (select) {
+    const value = String(idle);
+    if (!Array.from(select.options).some((option) => option.value === value)) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = idle >= 60 ? Math.round(idle / 60) + " min" : idle + " s";
+      select.appendChild(option);
+    }
+    select.value = value;
+  }
   renderEntries(entries);
 }
 
@@ -2537,12 +2613,16 @@ function renderEntries(entries) {
         '<div class="item"><div class="grow"><h4>' +
         esc(entry.label) +
         '</h4><div class="meta">' +
+        (entry.username ? esc(entry.username) + " · " : "") +
         esc((entry.domains || []).join(", ")) +
         " · updated " +
         esc(fmtTime(entry.updated_at)) +
         '</div><div class="secret-slot" id="secret-' +
         entry.id +
         '"></div></div><div class="controls">' +
+        '<button data-vault-action="copy" data-id="' +
+        entry.id +
+        '">Copy password</button>' +
         '<button data-vault-action="reveal" data-id="' +
         entry.id +
         '">Reveal</button>' +
@@ -2664,12 +2744,9 @@ async function revealSecret(entryId) {
         show.textContent = hidden ? "Hide" : "Show";
       });
       copy.addEventListener("click", () => {
-        if (navigator.clipboard && passwordValue) {
-          navigator.clipboard
-            .writeText(passwordValue)
-            .then(() => toast("Password copied."))
-            .catch(() => toast("Could not copy the password.", true));
-        }
+        copyText(passwordValue).then((ok) => {
+          toast(ok ? "Password copied." : "Could not copy the password.", !ok);
+        });
       });
       passwordBox.appendChild(input);
       passwordBox.appendChild(show);
@@ -2678,12 +2755,9 @@ async function revealSecret(entryId) {
 
     slot.querySelectorAll("code.copyable").forEach((code) => {
       code.addEventListener("click", () => {
-        if (navigator.clipboard) {
-          navigator.clipboard
-            .writeText(code.textContent)
-            .then(() => toast("Copied."))
-            .catch(() => {});
-        }
+        copyText(code.textContent).then((ok) => {
+          if (ok) toast("Copied.");
+        });
       });
     });
   } catch (error) {
@@ -2695,6 +2769,10 @@ async function onVaultAction(event) {
   const button = event.target.closest("[data-vault-action]");
   if (!button) return;
   const entryId = button.dataset.id;
+  if (button.dataset.vaultAction === "copy") {
+    await copySecret(entryId);
+    return;
+  }
   if (button.dataset.vaultAction === "reveal") {
     await revealSecret(entryId);
     return;
@@ -2723,6 +2801,28 @@ async function onVaultAction(event) {
     await loadVault();
   } catch (error) {
     toast(error.message, true);
+  }
+}
+
+async function setVaultAutoLock(event) {
+  const seconds = Number(event.target.value || 0);
+  try {
+    const status = await api("/api/vault/auto-lock", {
+      method: "POST",
+      body: { seconds: seconds },
+    });
+    toast(
+      seconds > 0
+        ? "Vault auto-locks after " +
+            Math.round(seconds / 60) +
+            " minutes of inactivity."
+        : "Vault auto-lock disabled."
+    );
+    if (state.vault) state.vault.status = status;
+    await loadVault();
+  } catch (error) {
+    toast(error.message, true);
+    await loadVault();
   }
 }
 
@@ -4153,6 +4253,7 @@ function bindEvents() {
   );
 
   $("#vault-lock").addEventListener("click", lockVault);
+  $("#vault-autolock").addEventListener("change", setVaultAutoLock);
   $("#entry-form").addEventListener("submit", addEntry);
   $("#vault-list").addEventListener("click", onVaultAction);
   $("#change-form").addEventListener("submit", changeMasterPassword);
