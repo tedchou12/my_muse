@@ -309,3 +309,75 @@ async def test_pending_shell_approvals_suggest_a_shared_prefix(app, auth_client)
     assert pending[first["approval_id"]]["suggested_prefix"] == "python3 -c*"
     assert pending[second["approval_id"]]["suggested_prefix"] == "python3 -c*"
 
+
+def test_clamp_trust_prefix_keeps_it_a_valid_prefix():
+    from app.shell import clamp_trust_prefix
+
+    short = "ssh -F /workspace/.ssh/config raspi-muse*"
+    assert clamp_trust_prefix(short) == short
+    assert clamp_trust_prefix("") == ""
+
+    long_command = "ssh -F /workspace/.ssh/config raspi-muse '" + ("echo hi; " * 200)
+    clamped = clamp_trust_prefix(long_command)
+    assert clamped.endswith("*")
+    assert len(clamped) <= 400
+    assert long_command.startswith(clamped[:-1])
+
+
+async def test_long_shell_command_can_be_trusted(app, auth_client):
+    services = app.state.services
+    services.prefs.update({"shell_enabled": True, "write_enabled": True})
+    suffix = " ".join("arg%d" % index for index in range(120))
+    command = "python3 -c \"print('long')\" /data " + suffix
+    assert len(command) > 500
+
+    first = await execute_tool(
+        services, "run_shell", {"command": command}, chat_id="shell-long"
+    )
+    assert first["status"] == "pending_approval"
+    suggestion = first["suggested_prefix"]
+    assert suggestion.endswith("*")
+    assert len(suggestion) <= 400
+    assert command.startswith(suggestion[:-1])
+
+    listed = auth_client.get("/api/approvals").json()
+    pending = {item["id"]: item for item in listed["pending"]}
+    api_suggestion = pending[first["approval_id"]]["suggested_prefix"]
+    assert len(api_suggestion) <= 400
+    assert command.startswith(api_suggestion[:-1])
+
+    approved = auth_client.post(
+        "/api/approvals/%d/approve" % first["approval_id"],
+        json={"scope": "command", "pattern": command},
+        headers={"X-Muse-Request": "1"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert command in (services.prefs.get("trusted_shell_commands") or [])
+
+    again = await execute_tool(
+        services, "run_shell", {"command": command}, chat_id="shell-long"
+    )
+    assert again.get("status") is None
+    assert again["ok"] is True
+
+
+async def test_trust_prefix_above_the_limit_is_rejected(app, auth_client):
+    services = app.state.services
+    services.prefs.update({"shell_enabled": True, "write_enabled": True})
+    first = await execute_tool(
+        services,
+        "run_shell",
+        {"command": "python3 -c \"print('limit')\" /data"},
+        chat_id="shell-limit",
+    )
+    assert first["status"] == "pending_approval"
+
+    too_long = "x" * 12_001
+    rejected = auth_client.post(
+        "/api/approvals/%d/approve" % first["approval_id"],
+        json={"scope": "command", "pattern": too_long},
+        headers={"X-Muse-Request": "1"},
+    )
+    assert rejected.status_code == 422
+    assert services.approvals.get(first["approval_id"])["status"] == "pending"
+

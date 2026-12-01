@@ -43,6 +43,7 @@ from .shell import (
     shell_command_family,
     shell_command_signature,
     shell_trusted_prefix,
+    clamp_trust_prefix,
 )
 from .tools import execute_approved
 from .uploads import (
@@ -307,7 +308,7 @@ class BrowserClearSiteIn(BaseModel):
 
 
 class RejectIn(BaseModel):
-    reason: str = Field(default="", max_length=500)
+    reason: str = Field(default="", max_length=2000)
 
 
 class TrustedCommandIn(BaseModel):
@@ -317,7 +318,7 @@ class TrustedCommandIn(BaseModel):
 
 class ApprovalApproveIn(BaseModel):
     scope: str = Field(default="once", pattern=r"^(once|host|command)$")
-    pattern: Optional[str] = Field(default=None, max_length=500)
+    pattern: Optional[str] = Field(default=None, max_length=12_000)
 
 
 class ProviderIn(BaseModel):
@@ -532,7 +533,7 @@ def _annotate_shell_prefixes(pending: List[Dict[str, Any]]) -> None:
         if not command:
             continue
         shared = shell_trusted_prefix(commands.get(str(item.get("chat_id") or ""), []))
-        item["suggested_prefix"] = shared or command
+        item["suggested_prefix"] = clamp_trust_prefix(shared or command)
 
 
 def _trust_shell_pattern(services: Services, pattern: str) -> None:

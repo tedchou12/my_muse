@@ -369,6 +369,36 @@ def shell_trusted_prefix(commands: Any, min_length: int = 8) -> str:
     return prefix + "*"
 
 
+MAX_TRUST_PREFIX = 400
+
+
+def clamp_trust_prefix(text: Any, limit: int = MAX_TRUST_PREFIX) -> str:
+    """Keep a trust pattern short but still a valid prefix of the command.
+
+    Long shell one-liners can be many hundreds of characters; a suggestion that
+    big is awkward in the approval prompt, so cut it at a word boundary and add
+    ``*``. The result always starts with the original text, so prefix matching
+    still holds.
+    """
+    raw = " ".join(str(text or "").split())
+    if not raw:
+        return ""
+    starred = raw.endswith("*")
+    body = raw[:-1].rstrip() if starred else raw
+    if not body:
+        return ""
+    if len(body) + (1 if starred else 0) <= limit:
+        return body + ("*" if starred else "")
+    cut = body[: max(1, limit - 1)]
+    pivot = cut.rfind(" ")
+    if pivot > 0:
+        cut = cut[:pivot]
+    cut = cut.rstrip("'\"`").rstrip()
+    if not cut:
+        return ""
+    return cut + "*"
+
+
 class ShellError(RuntimeError):
     pass
 

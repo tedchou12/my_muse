@@ -31,6 +31,7 @@ from .shell import (
     shell_command_family,
     shell_command_signature,
     workspace_path,
+    clamp_trust_prefix,
 )
 from .scope import scope_from_chat, scope_from_profile
 from .team import TeamError, parse_chat_context
@@ -1971,7 +1972,7 @@ async def execute_tool(
             "host": host,
             "summary": summary,
             "suggested_prefix": (
-                " ".join(str(args.get("command") or "").split())
+                clamp_trust_prefix(" ".join(str(args.get("command") or "").split()))
                 if name == "run_shell"
                 else ""
             ),
