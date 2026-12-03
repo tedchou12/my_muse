@@ -34,6 +34,7 @@ const state = {
   renderedChatId: null,
   renderedChat: {},
   echoes: {},
+  syncingChats: {},
   scopePanels: {},
   teamShape: null,
   teamLive: null,
@@ -859,7 +860,7 @@ async function refreshChatUpdates() {
       state.seenChats[chatId] = row.id;
       changed = true;
       if (chatId === state.chatId && state.tab === "chat") {
-        syncChatMessages();
+        syncChatMessages().catch(() => {});
         return;
       }
       state.unreadChats[chatId] = true;
@@ -1042,41 +1043,64 @@ function renderChat(messages) {
 async function syncChatMessages() {
   if (state.chatGroup) return;
   const chatId = state.chatId;
-  const data = await api(
-    "/api/chat/history?chat_id=" + encodeURIComponent(chatId) + "&limit=100"
-  );
-  if (chatId !== state.chatId) return; // the user switched chats mid-fetch
-  const messages = data.messages || [];
-  const rendered = Number(state.renderedChat[chatId] || 0);
-  const fresh = messages.filter((item) => Number(item.id) > rendered);
-  if (!fresh.length) return;
-  const box = $("#messages");
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const typing = box.querySelector(".typing");
-  if (typing) typing.remove();
-  // A message the user just sent is already on screen; skip its persisted row
-  // so the incremental sync does not duplicate the bubble.
-  const echoes = state.echoes[chatId] || [];
-  fresh.forEach((item) => {
-    if (item.role === "user" && echoes.length) {
-      const index = echoes.findIndex((echo) =>
-        echo.text ? String(item.content || "").startsWith(echo.text) : true
-      );
-      if (index >= 0) {
-        echoes.splice(index, 1);
-        return;
+  // The 3s run poller and the 8s background poller can both fire here; without
+  // this guard they fetch the same rows and append them twice until a reload.
+  if (state.syncingChats[chatId]) return;
+  state.syncingChats[chatId] = true;
+  try {
+    const data = await api(
+      "/api/chat/history?chat_id=" + encodeURIComponent(chatId) + "&limit=100"
+    );
+    if (chatId !== state.chatId) return; // the user switched chats mid-fetch
+    const messages = data.messages || [];
+    const rendered = Number(state.renderedChat[chatId] || 0);
+    const box = $("#messages");
+    const fresh = messages.filter((item) => {
+      const id = Number(item.id);
+      if (!id || id <= rendered) return false;
+      // Also skip anything already on screen (a full render can race this).
+      if (box.querySelector('[data-message-id="' + id + '"]')) return false;
+      return true;
+    });
+    const newestId = messages.length
+      ? Number(messages[messages.length - 1].id) || rendered
+      : rendered;
+    if (!fresh.length) {
+      if (newestId > rendered) {
+        state.renderedChat[chatId] = newestId;
+        state.seenChats[chatId] = newestId;
       }
+      return;
     }
-    appendMessage(item);
-  });
-  state.echoes[chatId] = echoes;
-  if (typing) box.appendChild(typing);
-  const newest = Number(fresh[fresh.length - 1].id);
-  state.renderedChat[chatId] = newest;
-  state.seenChats[chatId] = newest;
-  delete state.unreadChats[chatId];
-  renderAgentNav();
-  if (atBottom) box.scrollTop = box.scrollHeight;
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    const typing = box.querySelector(".typing");
+    if (typing) typing.remove();
+    // A message the user just sent is already on screen; skip its persisted row
+    // so the incremental sync does not duplicate the bubble.
+    const echoes = state.echoes[chatId] || [];
+    fresh.forEach((item) => {
+      if (item.role === "user" && echoes.length) {
+        const index = echoes.findIndex((echo) =>
+          echo.text ? String(item.content || "").startsWith(echo.text) : true
+        );
+        if (index >= 0) {
+          echoes.splice(index, 1);
+          return;
+        }
+      }
+      appendMessage(item);
+    });
+    state.echoes[chatId] = echoes;
+    if (typing) box.appendChild(typing);
+    const newest = Number(fresh[fresh.length - 1].id);
+    state.renderedChat[chatId] = newest;
+    state.seenChats[chatId] = newest;
+    delete state.unreadChats[chatId];
+    renderAgentNav();
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  } finally {
+    state.syncingChats[chatId] = false;
+  }
 }
 
 function queueChatEcho(chatId, text) {
@@ -1091,6 +1115,7 @@ function appendMessage(message) {
     message.role === "user" ? "user" : message.role === "tool_note" ? "note" : "assistant";
   const wrapper = document.createElement("div");
   wrapper.className = "msg " + role;
+  if (message.id) wrapper.dataset.messageId = String(message.id);
   if (message.content) {
     const bubble = document.createElement("div");
     bubble.className = "bubble";
