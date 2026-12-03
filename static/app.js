@@ -1110,6 +1110,12 @@ function queueChatEcho(chatId, text) {
 
 function appendMessage(message) {
   const box = $("#messages");
+  if (
+    message.id &&
+    box.querySelector('[data-message-id="' + String(message.id) + '"]')
+  ) {
+    return null; // already on screen; never render a persisted row twice
+  }
   if (box.querySelector(".empty-chat")) box.innerHTML = "";
   const role =
     message.role === "user" ? "user" : message.role === "tool_note" ? "note" : "assistant";
